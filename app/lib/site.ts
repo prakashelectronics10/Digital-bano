@@ -5,6 +5,7 @@ export type LegalPage = "privacy" | "terms";
 
 export const siteName = "Digital Bano";
 export const brandIconPath = "/digital-bano-icon.png";
+export const defaultSiteOrigin = "https://digitalbano.online";
 export const siteLocales = ["en", "hi"] as const;
 
 export const siteCopy = {
@@ -65,21 +66,38 @@ export function siteOrigin() {
 
 export function localizedMetadata(locale: Locale, page?: LegalPage): Metadata {
   const copy = siteCopy[locale];
-  const origin = siteOrigin();
+  const origin = siteOrigin() ?? defaultSiteOrigin;
   const title = page ? `${copy.footer[page]} | ${siteName}` : copy.title;
   const description = page
     ? (locale === "en" ? `${copy.footer[page]} for the Digital Bano website.` : `Digital Bano वेबसाइट की ${copy.footer[page]}।`)
     : copy.description;
+  const socialImageAlt = locale === "en"
+    ? "Digital Bano — Your Ideas. Our Technology."
+    : "Digital Bano — आपके विचार, हमारी तकनीक।";
   const path = localePath(locale, page);
   return {
     title,
     description,
     applicationName: siteName,
+    authors: [{ name: siteName, url: origin }],
+    creator: siteName,
+    publisher: siteName,
+    category: "technology",
+    referrer: "origin-when-cross-origin",
+    formatDetection: { telephone: false, email: false, address: false },
     icons: {
-      icon: { url: "/digital-bano-favicon.png", type: "image/png", sizes: "48x48" },
-      apple: { url: brandIconPath, type: "image/png", sizes: "192x192" },
+      icon: [
+        { url: "/favicon.ico", sizes: "any" },
+        { url: "/digital-bano-favicon.png", type: "image/png", sizes: "48x48" },
+        { url: brandIconPath, type: "image/png", sizes: "512x512" },
+      ],
+      apple: { url: "/apple-touch-icon.png", type: "image/png", sizes: "180x180" },
     },
-    metadataBase: new URL(origin ?? "http://localhost:3000"),
+    metadataBase: new URL(origin),
+    keywords: locale === "en"
+      ? ["website development", "eCommerce development", "Android app development", "AI automation", "business integrations", "Digital Bano"]
+      : ["वेबसाइट डेवलपमेंट", "ई-कॉमर्स डेवलपमेंट", "Android ऐप डेवलपमेंट", "AI ऑटोमेशन", "बिज़नेस इंटीग्रेशन", "Digital Bano"],
+    robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 } },
     alternates: {
       canonical: path,
       languages: { en: localePath("en", page), hi: localePath("hi", page), "x-default": localePath("en", page) },
@@ -88,8 +106,8 @@ export function localizedMetadata(locale: Locale, page?: LegalPage): Metadata {
       title, description, siteName, type: "website", url: path,
       locale: locale === "en" ? "en_IN" : "hi_IN",
       alternateLocale: locale === "en" ? ["hi_IN"] : ["en_IN"],
-      images: [{ url: "/social-preview.png", width: 1200, height: 630, alt: siteName }],
+      images: [{ url: "/social-preview.png", width: 1200, height: 630, alt: socialImageAlt }],
     },
-    twitter: { card: "summary_large_image", title, description, images: ["/social-preview.png"] },
+    twitter: { card: "summary_large_image", title, description, images: [{ url: "/social-preview.png", alt: socialImageAlt }] },
   };
 }
