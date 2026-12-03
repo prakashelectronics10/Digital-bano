@@ -12,9 +12,9 @@ require.extensions[".ts"] = (module, filename) => {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, filename);
 };
-const { defaultPreferences, notificationPlans, notificationPayload } = require("../app/lib/appointment-notification-plan.ts");
+const { appointmentBookedPlan, defaultPreferences, notificationPlans, notificationPayload } = require("../app/lib/appointment-notification-plan.ts");
 const { firebaseMessageSender, NotificationDeliveryError } = require("../app/lib/appointment-notification-fcm.ts");
-const { processNotificationQueue, reconcileAppointmentNotifications } = require("../app/lib/appointment-notification-store.ts");
+const { notifyAdminOfAppointmentBooking, processNotificationQueue, reconcileAppointmentNotifications } = require("../app/lib/appointment-notification-store.ts");
 const { getAdminAccount, issueAdminSession } = require("../app/lib/admin-auth.ts");
 const { getDatabase } = require("../app/lib/mongodb.ts");
 const devicesRoute = require("../app/api/admin/notifications/devices/route.ts");
@@ -34,6 +34,15 @@ const preferenceBody = (overrides = {}) => ({
 const legacyCountdown = { enabled: true, minutes: 30, generation: 0, changedAt: new Date(0) };
 const legacyAdvance = { ...legacyCountdown, enabled: false, minutes: 1440 };
 const legacyPreferences = { revision: 0, countdown: legacyCountdown, advance: legacyAdvance };
+
+test("new bookings create an immediate, retryable notification outbox plan", () => {
+  const plan = appointmentBookedPlan(appointment);
+  assert.equal(plan.kind, "booking");
+  assert.equal(+plan.dueAt, +appointment.createdAt);
+  assert.equal(+plan.expiresAt, Math.min(+appointment.startAt, +appointment.createdAt + 24 * 60 * minute));
+  assert.equal(notificationPayload(plan).kind, "booking");
+  assert.equal(notificationPayload(plan).appointmentId, appointment.bookingId);
+});
 
 function request(method, path, body, token) {
   return new Request(`http://localhost/api/${path}`, {
@@ -164,6 +173,17 @@ test("Mongo queue reconciles preference revisions, serializes dispatch and revok
   assert.deepEqual((await registered.json()).activeCountdowns, []);
   assert.equal((await register(second)).status, 200);
   assert.equal((await register({ ...second, token: "bad" })).status, 422);
+
+  const newlyBooked = await makeBooking(70, new Date());
+  const bookingCalls = [];
+  const bookingSender = async () => async (plan, target, audience) => bookingCalls.push({ plan, target, audience });
+  assert.deepEqual(await notifyAdminOfAppointmentBooking(newlyBooked.bookingId, db, bookingSender), { queued: true, processed: 1 });
+  assert.deepEqual(bookingCalls.map(({ target }) => target).sort(), [first.token, second.token]);
+  assert.ok(bookingCalls.every(({ plan }) => plan.kind === "booking" && plan.bookingId === newlyBooked.bookingId));
+  assert.equal((await jobs.findOne({ bookingId: newlyBooked.bookingId, kind: "booking" })).state, "sent");
+  await notifyAdminOfAppointmentBooking(newlyBooked.bookingId, db, bookingSender);
+  assert.equal(bookingCalls.length, 2, "idempotent booking retries must not duplicate the push");
+
   assert.equal((await save(preferenceBody({ reminderMinutes: 10081 }))).status, 422);
   assert.equal((await save(preferenceBody({ reminderEnabled: undefined }))).status, 422);
   const unchanged = await save({ revision: 0, countdownEnabled: true, countdownMinutes: 30, advanceEnabled: false, advanceMinutes: 1440 });

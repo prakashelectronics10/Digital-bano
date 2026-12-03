@@ -1,5 +1,5 @@
 import { canonicalSlotInstant } from "../../lib/appointment-schedule";
-import { reconcileAppointmentNotifications } from "../../lib/appointment-notification-store";
+import { notifyAdminOfAppointmentBooking, reconcileAppointmentNotifications } from "../../lib/appointment-notification-store";
 import { AppointmentError, bookAppointment, deliverAppointmentNotice } from "../../lib/appointment-storage";
 import { getInquiryDeliveryConfig } from "../../lib/contact-config";
 import { PortfolioError, portfolioJson, portfolioRequestBytes } from "../../lib/http-response";
@@ -38,7 +38,14 @@ export async function POST(request: Request) {
 
   try {
     const booking = await bookAppointment(inquiry, { startAt, endAt }, idempotencyKey.toLowerCase());
-    if (booking.created) await recordWebsiteBooking(request);
+    if (booking.created) {
+      await recordWebsiteBooking(request);
+      try {
+        await notifyAdminOfAppointmentBooking(booking.appointment.id);
+      } catch (error) {
+        console.error("New appointment push notification failed.", error instanceof Error ? error.name : "Unknown error");
+      }
+    }
     try {
       await reconcileAppointmentNotifications(booking.appointment.id);
     } catch (error) {

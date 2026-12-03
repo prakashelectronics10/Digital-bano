@@ -1,4 +1,4 @@
-export type DeliveryKind = "countdown" | "reminder" | "cancel";
+export type DeliveryKind = "booking" | "countdown" | "reminder" | "cancel";
 
 export type ReminderPreference = { enabled: boolean; minutes: number; changedAt: Date };
 
@@ -27,6 +27,20 @@ export type NoticeAppointment = {
   timezone: string;
   createdAt: Date;
 };
+
+export function appointmentBookedPlan(appointment: NoticeAppointment): NotificationPlan {
+  const dueAt = appointment.createdAt;
+  return {
+    _id: `${appointment.bookingId}:booking:${+appointment.createdAt}`,
+    bookingId: appointment.bookingId,
+    kind: "booking",
+    startAt: appointment.startAt,
+    dueAt,
+    // Preserve a briefly retryable outbox item if FCM is temporarily unavailable.
+    expiresAt: new Date(Math.min(+appointment.startAt, +dueAt + 24 * 60 * minuteMs)),
+    timezone: appointment.timezone,
+  };
+}
 
 export type NotificationPlan = {
   _id: string;

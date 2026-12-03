@@ -4,7 +4,7 @@ import { authCollections, credentialIsActive, getAdminAccount, type AdminSession
 import { appointmentStatus, appointmentStatusFilter, type StoredAppointmentStatus } from "./appointment-lifecycle";
 import { firebaseDeliveryClient, NotificationDeliveryError } from "./appointment-notification-fcm";
 import {
-  defaultPreferences, maximumMinutes, minuteMs, notificationPlans, reminderPreference,
+  appointmentBookedPlan, defaultPreferences, maximumMinutes, minuteMs, notificationPlans, reminderPreference,
   type NotificationPlan, type NoticeAppointment, type Preferences,
 } from "./appointment-notification-plan";
 import { PortfolioError } from "./http-response";
@@ -214,6 +214,38 @@ export async function reconcileAppointmentNotifications(bookingId: string, datab
   await reconcile(records, bookingId, booking, prefs ?? defaultPreferences, now, eligible(booking, now));
 }
 
+export async function notifyAdminOfAppointmentBooking(
+  bookingId: string,
+  database?: Db,
+  senderFactory = firebaseDeliveryClient,
+  started = Date.now(),
+) {
+  const db = database ?? await getDatabase();
+  const records = await indexed(db);
+  const account = await getAdminAccount(db);
+  const booking = await records.bookings.findOne({ bookingId });
+  if (!booking || +booking.startAt <= started) return { queued: false, processed: 0 };
+
+  const plan = appointmentBookedPlan({
+    bookingId: booking.bookingId,
+    startAt: booking.startAt,
+    timezone: booking.timezone,
+    createdAt: booking.createdAt,
+  });
+  if (+plan.expiresAt <= started) return { queued: false, processed: 0 };
+  await persistPlan(records, plan);
+
+  const job = await records.jobs.findOne({ _id: plan._id, state: "pending", expiresAt: { $gt: new Date(started) } });
+  if (!job) return { queued: true, processed: 0 };
+  const devices = await activeDevices(db, records, account, new Date(started));
+  if (!devices.length) return { queued: true, processed: 0 };
+
+  let pendingSender: Promise<MessageSender> | undefined;
+  const sender = () => pendingSender ??= senderFactory();
+  await sendJob(db, records, job, devices, sender, started + workerBudgetMs);
+  return { queued: true, processed: 1 };
+}
+
 function deviceIdentity(input: Record<string, unknown>) {
   const { deviceId, audience } = input;
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -374,12 +406,13 @@ async function sweep(records: ReturnType<typeof collections>, prefs: Preferences
   const startsBefore = new Date(+now + lead * minuteMs);
   const active = records.jobs.aggregate<{ _id: string }>([
     { $match: {
-      kind: { $in: ["countdown", "reminder"] },
-      dueAt: { $lte: now },
       $or: [
-        { state: { $in: ["pending", "failed", "skipped"] }, expiresAt: { $gt: now } },
-        { state: "sent", startAt: { $gt: now } },
+        { kind: "booking", state: "pending" },
+        { kind: { $in: ["countdown", "reminder"] }, state: { $in: ["pending", "failed", "skipped"] } },
+        { kind: { $in: ["countdown", "reminder"] }, state: "sent", startAt: { $gt: now } },
       ],
+      dueAt: { $lte: now },
+      expiresAt: { $gt: now },
     } },
     { $group: { _id: "$bookingId" } },
   ]);
@@ -465,7 +498,14 @@ export async function processNotificationQueue(db: Db, senderFactory = firebaseD
     });
     for await (const job of queue) {
       if (Date.now() + 7_000 > deadline) break;
-      if (job.kind !== "cancel") {
+      if (job.kind === "booking") {
+        const booking = await records.bookings.findOne({ bookingId: job.bookingId });
+        const currentStatus = booking ? appointmentStatus(booking, Date.now()) : null;
+        if (!booking || (currentStatus !== "upcoming" && currentStatus !== "pending")) {
+          await records.jobs.updateOne({ _id: job._id, state: "pending" }, { $set: { state: "skipped" } });
+          continue;
+        }
+      } else if (job.kind !== "cancel") {
         const observedAt = new Date();
         const [booking, latestPrefs] = await Promise.all([
           records.bookings.findOne({ bookingId: job.bookingId }),
@@ -478,7 +518,7 @@ export async function processNotificationQueue(db: Db, senderFactory = firebaseD
       }
       if (devices.length) {
         await sendJob(db, records, job, devices, sender, deadline - 1_000);
-      } else {
+      } else if (job.kind !== "booking") {
         await records.jobs.updateOne({ _id: job._id, state: "pending" }, { $set: { state: "skipped" } });
       }
       processed += 1;
