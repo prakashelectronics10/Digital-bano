@@ -55,8 +55,8 @@ button:disabled { cursor: wait; }
 .skip-link { position: fixed; z-index: 30; top: 12px; left: 16px; padding: 10px 14px; color: white; background: var(--navy); border-radius: 8px; transform: translateY(-160%); }
 .skip-link:focus { transform: none; }
 
-.site-header { position: sticky; z-index: 15; top: 0; background: #ffffffed; border-bottom: 1px solid #edf0f7; border-radius: 0 0 16px 16px; transition: box-shadow .2s ease, background .2s ease, backdrop-filter .2s ease; }
-.site-header-scrolled, .site-header-open { background: #ffffffed; box-shadow: 0 3px 18px #14183909; backdrop-filter: blur(15px); }
+.site-header { position: sticky; z-index: 15; top: 0; background: rgb(255 255 255 / 68%); border-bottom: 1px solid #dfe2f0bb; border-radius: 0 0 16px 16px; -webkit-backdrop-filter: blur(18px) saturate(155%); backdrop-filter: blur(18px) saturate(155%); transition: box-shadow .2s ease, background-color .2s ease, border-color .2s ease, backdrop-filter .2s ease; }
+.site-header-scrolled, .site-header-open { background: rgb(255 255 255 / 62%); border-color: #d8d5f3cc; box-shadow: 0 5px 22px #372e6b12; }
 .header-inner { height: var(--header-height); display: flex; align-items: center; justify-content: space-between; gap: clamp(13px, 2vw, 35px); }
 .brand { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .brand-mark { width: 36px; height: 36px; display: block; flex: none; overflow: hidden; border-radius: 10px; box-shadow: 0 2px 8px #49308a22; }
