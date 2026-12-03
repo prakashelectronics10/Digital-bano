@@ -39,6 +39,9 @@ test("confirmation template uses the booked timezone and escapes saved customer 
   assert.match(template.textContent, /Timezone: .*Asia\/Kolkata/);
   assert.match(template.htmlContent, /Riya &lt;Studio&gt;/);
   assert.match(template.htmlContent, /R&amp;D/);
+  assert.match(template.htmlContent, /digital-bano-email-logo\.png/);
+  assert.match(template.htmlContent, /bgcolor="#ffffff"/);
+  assert.match(template.htmlContent, /background-color:#ffffff/);
   assert.doesNotMatch(template.htmlContent, /<Studio>|javascript:|Open meeting link/);
   const scheduled = appointmentConfirmationTemplate({
     ...booking, meetingMethod: "Video", meetingUrl: "https://meeting.example.invalid/call?a=1&b=2",
