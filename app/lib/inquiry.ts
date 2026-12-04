@@ -43,6 +43,8 @@ export type Inquiry = Record<InquiryField, string> & {
   service: InquiryService;
   projectId?: string;
   projectTitle?: string;
+  categoryId?: string;
+  categoryLabel?: string;
 };
 export type InquiryErrors = Partial<Record<InquiryField, "required" | "invalid" | "tooLong">>;
 
@@ -135,9 +137,13 @@ export function validateInquiry(raw: Record<string, unknown>) {
     errors.service = "invalid";
   }
 
+  const categoryId = raw.categoryId;
+  if (categoryId !== undefined && (projectId || typeof categoryId !== "string" || !/^custom-[a-f0-9]{24}$/.test(categoryId))) {
+    errors.service = "invalid";
+  }
   return Object.keys(errors).length
     ? { inquiry: null, errors }
-    : { inquiry: { ...fields, ...(projectId ? { projectId } : {}) } as Inquiry, errors };
+    : { inquiry: { ...fields, ...(projectId ? { projectId } : {}), ...(categoryId ? { categoryId } : {}) } as Inquiry, errors };
 }
 
 export function formatInquiry(inquiry: Inquiry) {

@@ -5,8 +5,11 @@ import { readManagedPortfolio } from "../../../lib/portfolio-storage";
 
 export async function GET(request: Request) {
   await connection();
-  return portfolioAdmin(request, async () => portfolioJson({
-    ...await readManagedPortfolio(false),
-    conceptProjects: websitePortfolioConcepts(),
-  }));
+  return portfolioAdmin(request, async () => {
+    const portfolio = await readManagedPortfolio(false);
+    return portfolioJson({
+      ...portfolio,
+      conceptProjects: websitePortfolioConcepts().map((item) => ({ ...item, hidden: portfolio.hiddenConceptIds?.includes(item.id) })),
+    });
+  });
 }

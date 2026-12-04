@@ -1,9 +1,11 @@
-export type DeliveryKind = "booking" | "countdown" | "reminder" | "cancel";
+export type DeliveryKind = "cancel_appointment" | "start" | "booking" | "countdown" | "reminder" | "cancel";
 
 export type ReminderPreference = { enabled: boolean; minutes: number; changedAt: Date };
 
 export type Preferences = {
   revision: number;
+  reminderSeconds?: number[];
+  startEnabled?: boolean;
   reminder?: ReminderPreference;
   countdown?: ReminderPreference;
   advance?: ReminderPreference;
@@ -52,12 +54,23 @@ export type NotificationPlan = {
   timezone: string;
   cancelsId?: string;
   preferenceGeneration?: number;
+  leadSeconds?: number;
 };
 
 export function notificationPlans(appointment: NoticeAppointment, prefs: Preferences): NotificationPlan[] {
   const { bookingId, startAt, timezone, createdAt } = appointment;
   const reminder = reminderPreference(prefs);
   if (!reminder.enabled) return [];
+  if (prefs.reminderSeconds) return prefs.reminderSeconds.flatMap((leadSeconds) => {
+    const dueAt = new Date(+startAt - leadSeconds * 1000);
+    if (+dueAt < Math.max(+reminder.changedAt, +createdAt)) return [];
+    return [{
+      _id: `${bookingId}:reminder:${+startAt}:${leadSeconds}:${prefs.revision}`,
+      bookingId, kind: "reminder", startAt, dueAt, leadSeconds, timezone,
+      expiresAt: new Date(Math.min(+startAt, +dueAt + 5 * minuteMs)),
+      preferenceGeneration: prefs.revision,
+    }];
+  });
   const dueAt = new Date(Math.max(+startAt - reminder.minutes * minuteMs, +createdAt));
   if (+dueAt < +reminder.changedAt || +dueAt >= +startAt) return [];
   return [{
@@ -72,6 +85,18 @@ export function notificationPlans(appointment: NoticeAppointment, prefs: Prefere
   }];
 }
 
+export function scheduledAppointmentPlans(appointment: NoticeAppointment, prefs: Preferences): NotificationPlan[] {
+  const plans = notificationPlans(appointment, prefs);
+  const { bookingId, startAt, timezone } = appointment;
+  if (prefs.startEnabled !== false) plans.push({
+    _id: `${bookingId}:start:${+startAt}:${prefs.revision}`,
+    bookingId, kind: "start", startAt, dueAt: startAt, timezone,
+    expiresAt: new Date(+startAt + 5 * minuteMs),
+    preferenceGeneration: prefs.revision,
+  });
+  return plans;
+}
+
 export function notificationPayload(plan: NotificationPlan) {
   return {
     notificationId: plan.cancelsId ?? plan._id,
@@ -80,5 +105,6 @@ export function notificationPayload(plan: NotificationPlan) {
     startAt: String(+plan.startAt),
     expiresAt: String(+plan.expiresAt),
     timezone: plan.timezone,
+    ...(plan.leadSeconds === undefined ? {} : { leadSeconds: String(plan.leadSeconds) }),
   };
 }

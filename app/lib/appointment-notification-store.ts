@@ -4,7 +4,7 @@ import { authCollections, credentialIsActive, getAdminAccount, type AdminSession
 import { appointmentStatus, appointmentStatusFilter, type StoredAppointmentStatus } from "./appointment-lifecycle";
 import { firebaseDeliveryClient, NotificationDeliveryError } from "./appointment-notification-fcm";
 import {
-  appointmentBookedPlan, defaultPreferences, maximumMinutes, minuteMs, notificationPlans, reminderPreference,
+  appointmentBookedPlan, defaultPreferences, maximumMinutes, minuteMs, notificationPayload, scheduledAppointmentPlans, reminderPreference,
   type NotificationPlan, type NoticeAppointment, type Preferences,
 } from "./appointment-notification-plan";
 import { PortfolioError } from "./http-response";
@@ -83,6 +83,8 @@ function visiblePreferences(prefs: Preferences) {
     revision: prefs.revision,
     reminderEnabled: reminder.enabled,
     reminderMinutes: reminder.minutes,
+    reminderSeconds: prefs.reminderSeconds ?? [reminder.minutes * 60],
+    startEnabled: prefs.startEnabled !== false,
     // Keep already-installed clients functional through the single advance-alert controls.
     countdownEnabled: false,
     countdownMinutes: Math.min(reminder.minutes, 24 * 60),
@@ -105,7 +107,21 @@ function preferenceInput(input: Record<string, unknown>) {
       typeof enabled !== "boolean" || !validReminderMinutes(minutes)) {
     throw new PortfolioError(422, "Enter a valid reminder duration and preference revision.");
   }
-  return { revision, enabled, minutes };
+  const seconds = input.reminderSeconds;
+  const startEnabled = input.startEnabled;
+  if (startEnabled !== undefined && typeof startEnabled !== "boolean") {
+    throw new PortfolioError(422, "Choose whether to receive an appointment start alert.");
+  }
+  if (seconds === undefined) return { revision, enabled, minutes, startEnabled };
+  if (!Array.isArray(seconds) || seconds.length < 1 || seconds.length > 12 ||
+      !seconds.every((value) => Number.isSafeInteger(value) && value >= 1 && value <= maximumMinutes * 60)) {
+    throw new PortfolioError(422, "Set 1 to 12 reminder times between one second and seven days.");
+  }
+  const reminderSeconds = [...seconds].sort((a, b) => a - b) as number[];
+  if (reminderSeconds.some((value, index) => index > 0 && value - reminderSeconds[index - 1] < 600)) {
+    throw new PortfolioError(422, "Keep at least 10 minutes between reminder times.");
+  }
+  return { revision, enabled, minutes: Math.ceil(reminderSeconds[0] / 60), reminderSeconds, startEnabled };
 }
 
 function validReminderMinutes(minutes: unknown, maximum = maximumMinutes): minutes is number {
@@ -133,11 +149,15 @@ export async function saveNotificationPreferences(session: AdminSession, input: 
   const conflict = () => new PortfolioError(409, "Notification preferences changed. Reload them before saving.");
   if (previous.revision !== next.revision) throw conflict();
   const before = reminderPreference(previous);
-  if (before.enabled === next.enabled && before.minutes === next.minutes) return visiblePreferences(previous);
+  const reminderSeconds = next.reminderSeconds ?? (before.minutes === next.minutes ? previous.reminderSeconds : undefined);
+  const startEnabled = next.startEnabled ?? previous.startEnabled;
+  if (before.enabled === next.enabled && before.minutes === next.minutes &&
+      JSON.stringify(previous.reminderSeconds) === JSON.stringify(reminderSeconds) &&
+      previous.startEnabled === startEnabled) return visiblePreferences(previous);
 
   const revision = previous.revision + 1;
   const reminder = { enabled: next.enabled, minutes: next.minutes, changedAt: new Date() };
-  const updated = { _id, revision, reminder };
+  const updated = { _id, revision, reminder, ...(reminderSeconds ? { reminderSeconds } : {}), ...(startEnabled === undefined ? {} : { startEnabled }) };
   try {
     const result = await records.prefs.replaceOne({ _id, revision: previous.revision }, updated, { upsert: !stored });
     if (stored && !result.matchedCount) throw conflict();
@@ -150,6 +170,27 @@ export async function saveNotificationPreferences(session: AdminSession, input: 
 
 function eligible(booking: Booking | null, now: Date): booking is Booking {
   return !!booking && appointmentStatus(booking, +now) === "upcoming";
+}
+
+function canSendScheduled(booking: Booking | null, plan: NotificationPlan, now: Date): booking is Booking {
+  return plan.kind === "start"
+    ? !!booking && booking.status === "confirmed" && booking.endAt > now && +booking.startAt === +plan.startAt
+    : eligible(booking, now);
+}
+
+export async function readDeviceSchedule(session: AdminSession) {
+  const now = new Date();
+  const { bookings, prefs } = collections(session.db);
+  const [upcoming, saved] = await Promise.all([
+    bookings.find({ status: "confirmed", startAt: { $gt: now, $lte: new Date(+now + 30 * 24 * 60 * minuteMs) } })
+      .sort({ startAt: 1 }).limit(64).toArray(),
+    prefs.findOne({ _id: session.account._id }),
+  ]);
+  return upcoming.flatMap((booking) => scheduledAppointmentPlans(booking, saved ?? defaultPreferences))
+    .filter((plan) => plan.dueAt > now && plan.dueAt < session.expiresAt)
+    .sort((a, b) => +a.dueAt - +b.dueAt)
+    .slice(0, 256)
+    .map((plan) => ({ ...notificationPayload(plan), dueAt: String(+plan.dueAt) }));
 }
 
 async function persistPlan(records: ReturnType<typeof collections>, plan: NotificationPlan) {
@@ -171,7 +212,7 @@ async function persistPlan(records: ReturnType<typeof collections>, plan: Notifi
 async function cancelObsolete(records: ReturnType<typeof collections>, bookingId: string, plans: NotificationPlan[], prefs: Preferences, now: Date) {
   const pending = records.jobs.find({
     bookingId,
-    kind: { $in: ["reminder", "countdown"] },
+    kind: { $in: ["reminder", "start", "countdown"] },
     state: { $in: ["pending", "sent", "failed", "expired", "skipped"] },
     _id: { $nin: plans.map((plan) => plan._id) },
     startAt: { $gt: now },
@@ -184,17 +225,14 @@ async function cancelObsolete(records: ReturnType<typeof collections>, bookingId
     ],
   });
   for await (const job of pending) {
-    if (+job.dueAt <= +now && (job.state === "sent" || job.state === "pending" ||
-        await records.deliveries.findOne({ jobId: job._id, status: { $in: ["sent", "sending"] } }, { projection: { _id: 1 } }))) {
-      const { _id, startAt, timezone } = job;
-      await persistPlan(records, { _id: `cancel:${_id}`, bookingId, startAt, timezone, expiresAt: startAt, cancelsId: _id, kind: "cancel", dueAt: now });
-    }
+    const { _id, startAt, timezone } = job;
+    await persistPlan(records, { _id: `cancel:${_id}`, bookingId, startAt, timezone, expiresAt: startAt, cancelsId: _id, kind: "cancel", dueAt: now });
     await records.jobs.updateOne({ _id: job._id, state: job.state }, { $set: { state: "cancelled" } });
   }
 }
 
 async function reconcile(records: ReturnType<typeof collections>, bookingId: string, booking: Booking | null, prefs: Preferences, now: Date, onlyInsert = false) {
-  const desired = eligible(booking, now) ? notificationPlans(booking, prefs) : [];
+  const desired = booking ? scheduledAppointmentPlans(booking, prefs).filter((plan) => canSendScheduled(booking, plan, now)) : [];
   for (const plan of desired) {
     if (+plan.expiresAt > +now) await persistPlan(records, plan);
   }
@@ -212,6 +250,18 @@ export async function reconcileAppointmentNotifications(bookingId: string, datab
     records.prefs.findOne({ _id: account._id }),
   ]);
   await reconcile(records, bookingId, booking, prefs ?? defaultPreferences, now, eligible(booking, now));
+  if (booking?.status === "cancelled") {
+    const plan: NotificationPlan = {
+      _id: bookingId + ":cancel_appointment:" + +booking.startAt,
+      bookingId, kind: "cancel_appointment", startAt: booking.startAt, timezone: booking.timezone,
+      dueAt: now, expiresAt: new Date(Math.max(+now + 15 * minuteMs, +booking.startAt + 5 * minuteMs)),
+    };
+    await persistPlan(records, plan);
+    const job = await records.jobs.findOne({ _id: plan._id, state: "pending", retryAt: { $lte: now } });
+    if (!job) return;
+    const devices = await activeDevices(db, records, account, now);
+    if (devices.length) await sendJob(db, records, job, devices, firebaseDeliveryClient, +now + 15_000);
+  }
 }
 
 export async function notifyAdminOfAppointmentBooking(
@@ -318,8 +368,12 @@ async function claimDelivery(records: ReturnType<typeof collections>, previous: 
 
 async function sendJob(db: Db, records: ReturnType<typeof collections>, job: Job, devices: Device[], sender: () => Promise<MessageSender>, deadline: number) {
   const { accounts, sessions, biometrics } = await authCollections(db);
-  const identity = job.kind === "reminder" ? `${job.bookingId}:reminder:${+job.startAt}` : job._id;
-  const legacyCountdowns = job.kind === "reminder" ? await records.jobs.find({
+  let identity = job._id;
+  if (job.kind === "reminder") {
+    const occurrence = `${job.bookingId}:reminder:${+job.startAt}`;
+    identity = job.leadSeconds === undefined ? occurrence : `${occurrence}:${job.leadSeconds}`;
+  } else if (job.kind === "start") identity = `${job.bookingId}:start:${+job.startAt}`;
+  const legacyCountdowns = job.kind === "reminder" && job.leadSeconds === undefined ? await records.jobs.find({
     bookingId: job.bookingId, startAt: job.startAt, kind: "countdown",
   }).project<{ _id: string }>({ _id: 1 }).toArray() : [];
   let retryAt: Date | undefined;
@@ -368,11 +422,11 @@ async function sendJob(db: Db, records: ReturnType<typeof collections>, job: Job
       const deliver = await sender();
       const queued = await records.jobs.findOne({ _id: job._id, state: "pending", expiresAt: { $gt: new Date() } });
       if (!queued || Date.now() + 5_500 > deadline) return;
-      if (job.kind === "reminder") {
+      if (job.kind === "reminder" || job.kind === "start") {
         const [booking, latestPrefs] = await Promise.all([
           records.bookings.findOne({ bookingId: job.bookingId }), records.prefs.findOne({ _id: account._id }),
         ]);
-        if (!eligible(booking, new Date()) || !notificationPlans(booking, latestPrefs ?? defaultPreferences).some((plan) => plan._id === job._id)) return;
+        if (!canSendScheduled(booking, job, new Date()) || !scheduledAppointmentPlans(booking, latestPrefs ?? defaultPreferences).some((plan) => plan._id === job._id)) return;
       }
       if (Date.now() + 5_500 > deadline) return;
       claimed = await claimDelivery(records, previous, delivery);
@@ -402,7 +456,7 @@ async function sendJob(db: Db, records: ReturnType<typeof collections>, job: Job
 
 async function sweep(records: ReturnType<typeof collections>, prefs: Preferences, now: Date, deadline: number) {
   const reminder = reminderPreference(prefs);
-  const lead = reminder.enabled ? reminder.minutes : 0;
+  const lead = reminder.enabled ? Math.max(reminder.minutes, ...(prefs.reminderSeconds ?? []).map((seconds) => seconds / 60)) : 0;
   const startsBefore = new Date(+now + lead * minuteMs);
   const active = records.jobs.aggregate<{ _id: string }>([
     { $match: {
@@ -425,7 +479,7 @@ async function sweep(records: ReturnType<typeof collections>, prefs: Preferences
     covered.add(bookingId);
   }
   const upcoming = records.bookings.find({
-    ...appointmentStatusFilter(["upcoming"], now), startAt: { $gt: now, $lte: startsBefore },
+    status: "confirmed", endAt: { $gt: now }, startAt: { $gt: new Date(+now - 5 * minuteMs), $lte: startsBefore },
   }).sort({ startAt: 1 });
   for await (const booking of upcoming) {
     if (Date.now() > deadline) return;
@@ -505,13 +559,13 @@ export async function processNotificationQueue(db: Db, senderFactory = firebaseD
           await records.jobs.updateOne({ _id: job._id, state: "pending" }, { $set: { state: "skipped" } });
           continue;
         }
-      } else if (job.kind !== "cancel") {
+      } else if (job.kind !== "cancel" && job.kind !== "cancel_appointment") {
         const observedAt = new Date();
         const [booking, latestPrefs] = await Promise.all([
           records.bookings.findOne({ bookingId: job.bookingId }),
           records.prefs.findOne({ _id: account._id }),
         ]);
-        if (!eligible(booking, new Date()) || !notificationPlans(booking, latestPrefs ?? defaultPreferences).some((plan) => plan._id === job._id)) {
+        if (!canSendScheduled(booking, job, new Date()) || !scheduledAppointmentPlans(booking, latestPrefs ?? defaultPreferences).some((plan) => plan._id === job._id)) {
           await reconcile(records, job.bookingId, booking, latestPrefs ?? defaultPreferences, observedAt);
           continue;
         }

@@ -54,8 +54,18 @@ export async function discardPortfolioImage(publicId: string) {
 export async function destroySpacesImage(assetId: string) {
   // Cloudinary asset IDs are immutable, even when a public ID is changed or reused.
   try {
-    const result = await cloudinaryRequest(cloudinaryConfig(), "destroy", { asset_id: assetId, invalidate: "true" });
-    if (result.result === "ok" || result.result === "not found") return;
+    const { cloud, key, secret } = cloudinaryConfig();
+    const url = new URL("https://api.cloudinary.com/v1_1/" + cloud + "/resources");
+    url.searchParams.append("asset_ids[]", assetId);
+    url.searchParams.set("invalidate", "true");
+    const response = await fetch(url, {
+      method: "DELETE",
+      headers: { Authorization: "Basic " + Buffer.from(key + ":" + secret).toString("base64") },
+      signal: AbortSignal.timeout(7_000),
+      redirect: "error",
+    });
+    const result = await response.json() as { deleted?: Record<string, string>; partial?: boolean };
+    if (response.ok && !result.partial && result.deleted?.[assetId] === "deleted") return;
   } catch {
     // The request may have reached Cloudinary even if the response was interrupted.
   }

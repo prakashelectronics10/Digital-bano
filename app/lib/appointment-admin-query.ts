@@ -52,7 +52,7 @@ export function parseAppointmentListQuery(query: URLSearchParams) {
     .filter(Boolean)
     .map((value) => option(value, appointmentStatuses, "appointment status")))];
   const service = query.get("service");
-  if (service !== null && !isService(service)) throw new PortfolioError(422, "Choose a valid service.");
+  if (service !== null && !isService(service) && !/^custom-[a-f0-9]{24}$/.test(service)) throw new PortfolioError(422, "Choose a valid service.");
   const search = query.get("q")?.trim() ?? "";
   if (search.length > 120) throw new PortfolioError(422, "Search can contain up to 120 characters.");
   const page = integer(query.get("page"), 1, 100_000, "page number");

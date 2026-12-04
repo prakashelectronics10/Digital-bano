@@ -45,6 +45,7 @@ export type AppointmentDocument = {
   notifiedAt?: Date;
   notificationClaim?: { id: string; until: Date };
   confirmationEmail?: AppointmentConfirmationEmail;
+  cancellationEmail?: AppointmentConfirmationEmail;
   meetingMethod?: string;
   meetingUrl?: string;
 };

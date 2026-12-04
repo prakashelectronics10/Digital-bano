@@ -241,7 +241,16 @@ export async function deleteSpacesAsset(id: string) {
     return true;
   });
   if (!claimed) return;
-  await destroySpacesImage(id);
+  try {
+    await destroySpacesImage(id);
+  } catch (error) {
+    // Resolve a lost response only when the immutable asset is verified absent.
+    const exists = await adminRequest(id).then(() => true, (failure: unknown) => {
+      if (failure instanceof PortfolioError && failure.status === 404) return false;
+      throw error;
+    });
+    if (exists) throw error;
+  }
   await states.updateOne({ _id }, { $set: { status: "deleted" } });
   searches.clear();
 }

@@ -97,7 +97,7 @@ test("FCM sends only string scheduling fields and classifies expirations, invali
     assert.deepEqual(Object.keys(message.data).sort(), ["appointmentId", "audience", "expiresAt", "kind", "notificationId", "startAt", "timezone"]);
     assert.ok(Object.values(message.data).every((value) => typeof value === "string"));
     assert.equal(message.android.restricted_package_name, "com.digitalbano.digital_bano_admin");
-    assert.equal(message.android.priority, message.data.kind === "cancel" ? "NORMAL" : "HIGH");
+    assert.equal(message.android.priority, message.data.kind.startsWith("cancel") ? "NORMAL" : "HIGH");
     assert.ok(Number.parseInt(message.android.ttl, 10) > 29 * 60);
     return responses.shift()();
   });
@@ -253,7 +253,7 @@ test("Mongo queue reconciles preference revisions, serializes dispatch and revok
   await reconcileAppointmentNotifications(later.bookingId, db);
   await processNotificationQueue(db, collect);
   assert.ok(await jobs.findOne({ bookingId: soon.bookingId, startAt: nextStart, state: "pending" }));
-  assert.equal(await jobs.countDocuments({ bookingId: later.bookingId, state: "pending" }), 0);
+  assert.equal(await jobs.countDocuments({ bookingId: later.bookingId, state: "pending", kind: { $in: ["reminder", "start"] } }), 0);
 
   const retryBooking = await makeBooking(20, new Date());
   const log = await processNotificationQueue(db, async () => async (plan, target) => {

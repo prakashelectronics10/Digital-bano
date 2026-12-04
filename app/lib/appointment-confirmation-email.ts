@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Db, Filter } from "mongodb";
-import { appointmentConfirmationTemplate } from "./appointment-confirmation-template";
+import { appointmentCancellationTemplate, appointmentConfirmationTemplate } from "./appointment-confirmation-template";
 import type { AppointmentDocument } from "./appointment-storage";
 import { brevoSettings } from "./brevo-settings";
 import { PortfolioError } from "./http-response";
@@ -63,10 +63,14 @@ function retryDelay(header: string | null, now: Date) {
 
 export async function sendAppointmentConfirmation(booking: AppointmentDocument, send = fetch): Promise<Result> {
   if (booking.status !== "confirmed") return { failure: "expired" };
+  return sendAppointmentEmail(booking, send, false);
+}
+
+async function sendAppointmentEmail(booking: AppointmentDocument, send: typeof fetch, cancelled: boolean): Promise<Result> {
   const settings = brevoSettings();
   if (!settings) return { failure: "provider_unavailable" };
   if (!isEmailAddress(booking.contact.email)) return { failure: "invalid_recipient" };
-  const content = appointmentConfirmationTemplate(booking);
+  const content = cancelled ? appointmentCancellationTemplate(booking) : appointmentConfirmationTemplate(booking);
   try {
     const response = await send("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
@@ -74,7 +78,7 @@ export async function sendAppointmentConfirmation(booking: AppointmentDocument, 
       body: JSON.stringify({
         sender: settings.sender,
         to: [{ email: booking.contact.email, name: booking.contact.name }],
-        headers: { idempotencyKey: booking.bookingId },
+        headers: { idempotencyKey: cancelled ? booking.bookingId + "-cancelled" : booking.bookingId },
         ...content,
       }),
       signal: AbortSignal.timeout(providerTimeout),
@@ -189,4 +193,45 @@ export async function processAppointmentConfirmationQueue(db: Db, now = new Date
     "confirmationEmail.retryAt": { $lte: now },
   }, { projection: { bookingId: 1 }, sort: { "confirmationEmail.retryAt": 1 }, limit: 4 }).toArray();
   await Promise.all(queued.map(({ bookingId }) => attemptAppointmentConfirmation(db, bookingId)));
+}
+
+export async function attemptAppointmentCancellation(db: Db, bookingId: string, now = new Date()) {
+  const bookings = collection(db);
+  const claim = { id: randomUUID(), expiresAt: new Date(+now + leaseDuration) };
+  const booking = await bookings.findOneAndUpdate({
+    bookingId, status: "cancelled", "cancellationEmail.status": "pending",
+    "cancellationEmail.claim": { $exists: false }, "cancellationEmail.retryAt": { $lte: now },
+  }, {
+    $set: { "cancellationEmail.claim": claim },
+    $inc: { "cancellationEmail.attempts": 1 },
+  }, { returnDocument: "after" });
+  if (!booking?.cancellationEmail) return;
+  const { attempts } = booking.cancellationEmail;
+  const result = await sendAppointmentEmail(booking, fetch, true);
+  const finishedAt = new Date();
+  let job: AppointmentConfirmationEmail;
+  if ("messageId" in result) {
+    job = { status: "sent", attempts, sentAt: finishedAt, providerMessageId: result.messageId };
+  } else {
+    const retry = ["rate_limited", "provider_unavailable"].includes(result.failure) && attempts < maximumAttempts;
+    job = retry
+      ? { status: "pending", attempts, failure: result.failure, retryAt: new Date(+finishedAt + Math.max(60_000 * attempts, result.retryAfterMs ?? 0)) }
+      : { status: "failed", attempts, failure: result.failure };
+  }
+  await bookings.updateOne({ _id: booking._id, "cancellationEmail.claim.id": claim.id }, { $set: { cancellationEmail: job } });
+}
+
+export async function processAppointmentCancellationQueue(db: Db, now = new Date()) {
+  const bookings = collection(db);
+  await bookings.updateMany({
+    "cancellationEmail.status": "pending", "cancellationEmail.claim.expiresAt": { $lte: now },
+  }, {
+    $set: { "cancellationEmail.status": "failed", "cancellationEmail.failure": "unknown" },
+    $unset: { "cancellationEmail.claim": "", "cancellationEmail.retryAt": "" },
+  });
+  const queued = await bookings.find({
+    status: "cancelled", "cancellationEmail.status": "pending",
+    "cancellationEmail.claim": { $exists: false }, "cancellationEmail.retryAt": { $lte: now },
+  }, { projection: { bookingId: 1 }, sort: { "cancellationEmail.retryAt": 1 }, limit: 4 }).toArray();
+  await Promise.all(queued.map(({ bookingId }) => attemptAppointmentCancellation(db, bookingId)));
 }

@@ -1,9 +1,10 @@
+import { hiddenWebsiteItems, setWebsiteItemHidden } from "./content-visibility";
 import { createHash } from "node:crypto";
 import { MongoServerError, ObjectId, type ClientSession, type Collection, type Db } from "mongodb";
 import type { ManagedCategory, ManagedPortfolio, ManagedProject } from "./managed-portfolio";
 import { getDatabase } from "./mongodb";
 import { mediaWriteTransaction, requireUsableMedia } from "./media-references";
-import { portfolioCategories } from "./portfolio";
+import { portfolioCategories, projects as concepts } from "./portfolio";
 import { PortfolioError } from "./portfolio-http";
 import { uploadPortfolioImage, type StoredPortfolioImage } from "./portfolio-image";
 import type { ProjectInput } from "./portfolio-input";
@@ -42,13 +43,18 @@ function toCategory(category: StoredCategory, admin: boolean): ManagedCategory {
 export async function readManagedPortfolio(allowUnconfigured: boolean): Promise<ManagedPortfolio> {
   if (allowUnconfigured && !mongoUri()) return { projects: [], categories: [] };
   const db = await database();
-  const [projects, categories] = await Promise.all([
+  const [projects, categories, hidden] = await Promise.all([
     db.collection<StoredProject>("portfolio_projects").find().sort({ createdAt: -1, _id: -1 }).toArray(),
     db.collection<StoredCategory>("portfolio_categories").find().sort({ createdAt: 1 }).toArray(),
+    hiddenWebsiteItems(db, "projects"),
   ]);
   const admin = !allowUnconfigured;
   return {
-    projects: projects.map((project) => toProject(project, admin)),
+    projects: projects.flatMap((project) => {
+      const isHidden = hidden.includes(project._id.toHexString());
+      return !admin && isHidden ? [] : [{ ...toProject(project, admin), ...(isHidden ? { hidden: true } : {}) }];
+    }),
+    hiddenConceptIds: concepts.filter(({ id }) => hidden.includes(id)).map(({ id }) => id),
     categories: [
       ...(admin ? builtIns.map((category) => ({ ...category, canDelete: false })) : builtIns),
       ...categories.map((category) => toCategory(category, admin)),
@@ -57,7 +63,9 @@ export async function readManagedPortfolio(allowUnconfigured: boolean): Promise<
 }
 
 export async function readPublishedProjectForInquiry(id: ObjectId, db?: Db, session?: ClientSession) {
-  const projects = (db ?? await database()).collection<StoredProject>("portfolio_projects");
+  const source = db ?? await database();
+  if ((await hiddenWebsiteItems(source, "projects")).includes(id.toHexString())) return null;
+  const projects = source.collection<StoredProject>("portfolio_projects");
   return projects.findOne<Pick<StoredProject, "categoryId"> & { en: { title: string } }>(
     { _id: id }, { projection: { _id: 0, categoryId: 1, "en.title": 1 }, session },
   );
@@ -192,4 +200,22 @@ export async function editPortfolioProject(id: string, input: ProjectInput, file
 
   if (!updated) throw conflict;
   return toProject(updated, true);
+}
+
+export async function setPortfolioProjectHidden(id: string, hidden: boolean) {
+  const db = await database();
+  if (!concepts.some((item) => item.id === id) &&
+      (!/^[0-9a-f]{24}$/.test(id) || !await db.collection<StoredProject>("portfolio_projects").findOne({ _id: new ObjectId(id) }))) {
+    throw new PortfolioError(404, "This portfolio project was not found.");
+  }
+  await setWebsiteItemHidden(db, "projects", id, hidden);
+}
+
+export async function deletePortfolioProject(id: string) {
+  if (!/^[0-9a-f]{24}$/.test(id)) throw new PortfolioError(403, "Original website projects are protected.");
+  const db = await database();
+  await mediaWriteTransaction(db, async (session) => {
+    await db.collection<StoredProject>("portfolio_projects").deleteOne({ _id: new ObjectId(id) }, { session });
+  });
+  await setWebsiteItemHidden(db, "projects", id, false);
 }

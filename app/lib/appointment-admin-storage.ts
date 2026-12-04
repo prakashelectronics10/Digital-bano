@@ -57,7 +57,7 @@ function appointmentView(booking: AppointmentDocument, now: number, details = fa
     reference: bookingId,
     customerName: contact.name,
     service: contact.service,
-    serviceLabel: contact.projectTitle ?? inquiryServices[contact.service]?.[0] ?? contact.service,
+    serviceLabel: contact.projectTitle ?? contact.categoryLabel ?? inquiryServices[contact.service]?.[0] ?? contact.service,
     date,
     localToday: appointmentLocalDate(timezone, now),
     startAt: startAt.toISOString(),
@@ -87,13 +87,17 @@ function literalRegex(value: string) {
   return new RegExp(value.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"), "i");
 }
 
-function listFilter(query: AppointmentListQuery, today: string, now: Date): Filter<AppointmentDocument> {
+function listFilter(query: AppointmentListQuery, today: string, now: Date, legacyProjects: string[]): Filter<AppointmentDocument> {
   const clauses: Filter<AppointmentDocument>[] = [];
   if (query.quick === "today") clauses.push({ date: today });
   else if (query.quick === "active") clauses.push(appointmentStatusFilter(activeStatuses, now));
   else if (query.quick !== "all") clauses.push(appointmentStatusFilter([query.quick], now));
   if (query.status.length) clauses.push(appointmentStatusFilter(query.status, now));
-  if (query.service) clauses.push({ "contact.service": query.service });
+  if (query.service?.startsWith("custom-")) clauses.push({ $or: [
+    { "contact.categoryId": query.service },
+    { "contact.categoryId": { $exists: false }, "contact.projectId": { $in: legacyProjects } },
+  ] });
+  else if (query.service) clauses.push({ "contact.service": query.service });
   const range = appointmentDateRange(query, today);
   if (range) clauses.push({ date: { $gte: range[0], $lte: range[1] } });
   if (query.search) {
@@ -179,14 +183,27 @@ export async function listAdminAppointments(db: Db, query: AppointmentListQuery,
   const [settings] = await Promise.all([readAppointmentSettings(db), appointmentIndexes(db, bookings)]);
   const today = appointmentLocalDate(settings.timezone, now);
   const instant = new Date(now);
-  const filter = listFilter(query, today, instant);
+  const [categories, legacyProjects, historical] = await Promise.all([
+    db.collection<{ _id: string; en: string }>("portfolio_categories").find().sort({ en: 1 }).toArray(),
+    query.service?.startsWith("custom-")
+      ? db.collection("portfolio_projects").find({ categoryId: query.service }, { projection: { _id: 1 } }).toArray()
+      : [],
+    bookings.aggregate<{ _id: string; label: string }>([
+      { $match: { "contact.categoryId": /^custom-/, "contact.categoryLabel": { $type: "string" } } },
+      { $group: { _id: "$contact.categoryId", label: { $first: "$contact.categoryLabel" } } },
+    ]).toArray(),
+  ]);
+  const services = new Map<string, string>(appointmentServices.map(({ id, label }) => [id, label]));
+  for (const { _id, label } of historical) services.set(_id, label);
+  for (const { _id, en } of categories) services.set(_id, en);
+  const filter = listFilter(query, today, instant, legacyProjects.map(({ _id }) => String(_id)));
   const [page, total, stats] = await Promise.all([
     readPage(bookings, filter, query, instant),
     query.counts ? bookings.countDocuments(filter) : undefined,
     query.counts ? statistics(bookings, instant) : undefined,
   ]);
   return { items: page.map((appointment) => appointmentView(appointment, now)), total, stats,
-    services: appointmentServices, timezone: settings.timezone, today };
+    services: [...services].map(([id, label]) => ({ id, label })), timezone: settings.timezone, today };
 }
 
 async function findAppointment(db: Db, id: string) {
@@ -220,6 +237,7 @@ export async function updateAdminAppointmentStatus(db: Db, id: string, status: A
     $set: {
       status,
       ...(status === "confirmed" ? { confirmationEmail: { status: "pending", attempts: 0, retryAt: changedAt } } : {}),
+      ...(status === "cancelled" ? { cancellationEmail: { status: "pending", attempts: 0, retryAt: changedAt } } : {}),
     },
     $push: { statusHistory: { from: appointmentStatus(appointment, now), to: status, changedAt } },
   }, { returnDocument: "after" });

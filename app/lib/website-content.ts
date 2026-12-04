@@ -1,3 +1,4 @@
+import { hiddenWebsiteItems, setWebsiteItemHidden } from "./content-visibility";
 import { createHash } from "node:crypto";
 import type { Db, ClientSession } from "mongodb";
 import { PortfolioError } from "./http-response";
@@ -70,7 +71,10 @@ export async function readAdminWebsiteContent(db: Db, kind: ContentKind) {
   if (kind !== "integrations" && !await states(db).findOne({ _id: kind })) {
     await mediaWriteTransaction(db, (session) => initializeOriginals(db, kind, session));
   }
-  if (kind !== "faqs") return { items: await listRecords(db, kind), revision: 0 };
+  if (kind !== "faqs") {
+    const [items, hidden] = await Promise.all([listRecords(db, kind), hiddenWebsiteItems(db, kind)]);
+    return { items: items.map((item) => ({ ...item, hidden: hidden.includes(item._id) })), revision: 0 };
+  }
   return db.client.withSession((session) => session.withTransaction(async () => {
     const { revision } = (await states(db).findOne({ _id: faqId }, { session }))!;
     const items = await listRecords(db, kind, session);
@@ -82,9 +86,12 @@ export async function readPublicWebsiteContent(db?: Db) {
   const kinds = ["services", "integrations", "faqs"] as const;
   const database = db ?? (process.env.MONGODB_URI?.trim() ? await getDatabase() : null);
   if (!database) return defaultWebsiteContent();
-  const [services, integrations, faqs] = await Promise.all(kinds.map(async (kind) =>
-    (await listRecords(database, kind)).map(publicContent),
-  ));
+  const [services, integrations, faqs] = await Promise.all(kinds.map(async (kind) => {
+    const [items, hidden] = await Promise.all([
+      listRecords(database, kind), kind === "faqs" ? ([] as string[]) : hiddenWebsiteItems(database, kind),
+    ]);
+    return items.filter((item) => !hidden.includes(item._id)).map(publicContent);
+  }));
   return { services, integrations, faqs };
 }
 
@@ -273,4 +280,10 @@ export async function reorderWebsiteFaqs(db: Db, ids: string[], revision: number
     await stepFaqRevision(db, session);
     return { items: sorted, revision: revision + 1 };
   });
+}
+
+export async function setWebsiteContentHidden(db: Db, kind: ContentKind, id: string, hidden: boolean) {
+  if (kind === "faqs") throw new PortfolioError(422, "Choose a service or integration.");
+  if (!isOriginalContent(kind, id) && !await records(db, kind).findOne({ _id: id })) throw missing();
+  await setWebsiteItemHidden(db, kind, id, hidden);
 }

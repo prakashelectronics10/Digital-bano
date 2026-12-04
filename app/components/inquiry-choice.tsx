@@ -8,7 +8,7 @@ import type { Locale } from "../lib/site";
 import { Icon } from "./ui-icon";
 import "./inquiry-choice.css";
 
-export type InquiryChoice = { service: InquiryService; label: string; projectId?: string };
+export type InquiryChoice = { service: InquiryService; label: string; projectId?: string; categoryId?: string };
 type ChoiceOption = InquiryChoice & { key: string; detail?: string; searchable: string };
 type Filter = "all" | "projects" | "services";
 
@@ -57,12 +57,19 @@ function choiceOptions(locale: Locale, portfolio?: ManagedPortfolio) {
         const name = (locale === "hi" && project.hi?.name) || project.en.name;
         return projectOption(project.id, project.categoryId, title, name, `${project.en.title} ${project.hi?.title ?? ""}`);
       }),
-      ...projects.map((project) => projectOption(project.id, project.category, project.title[locale], project.name, `${project.title.en} ${project.title.hi}`)),
+      ...projects.filter(({ id }) => !portfolio?.hiddenConceptIds?.includes(id)).map((project) => projectOption(project.id, project.category, project.title[locale], project.name, `${project.title.en} ${project.title.hi}`)),
     ],
-    services: (Object.keys(inquiryServices) as InquiryService[]).map((service): ChoiceOption => {
+    services: [...(Object.keys(inquiryServices) as InquiryService[]).map((service): ChoiceOption => {
       const names = inquiryServices[service];
       return { key: `service-${service}`, service, label: names[locale === "hi" ? 1 : 0], searchable: normalized(names.join(" "), locale) };
-    }),
+    }), ...(portfolio?.categories ?? []).flatMap((category): ChoiceOption[] => {
+      if (!category.id.startsWith("custom-")) return [];
+      const label = (locale === "hi" && category.hi) || category.en;
+      return [{
+        key: "category-" + category.id, categoryId: category.id, service: "other", label,
+        searchable: normalized([category.en, category.hi].join(" "), locale),
+      }];
+    })],
   };
 }
 
@@ -107,8 +114,8 @@ function ChoicePanel({ locale, value, onSelect, onClose }: {
   }, [attempt]);
 
   function select(option: ChoiceOption) {
-    const { service, label, projectId } = option;
-    onSelect({ service, label, ...(projectId && { projectId }) });
+    const { service, label, projectId, categoryId } = option;
+    onSelect({ service, label, ...(projectId && { projectId }), ...(categoryId && { categoryId }) });
     dialog.current?.close();
   }
 
@@ -167,7 +174,7 @@ function ChoicePanel({ locale, value, onSelect, onClose }: {
               <h3 id={`inquiry-choice-heading-${kind}`}>{t[kind]}</h3>
               <ul>
                 {options.map((option) => {
-                  const selected = option.projectId ? value?.projectId === option.projectId : !value?.projectId && value?.service === option.service;
+                  const selected = option.projectId ? value?.projectId === option.projectId : !value?.projectId && value?.categoryId === option.categoryId && value?.service === option.service;
                   return <li key={option.key}>
                     <button type="button" data-inquiry-option aria-pressed={selected} onClick={() => select(option)}>
                       <span className="inquiry-choice-option-icon"><Icon name={option.projectId ? "panels-top-left" : "layers"} width={18} height={18} /></span>
@@ -199,6 +206,7 @@ export function InquiryChoiceField({ locale, label, placeholder, value, error, o
     <div className="inquiry-field">
       <label id="inquiry-service-label" htmlFor="inquiry-service">{label}</label>
       <input type="hidden" name="service" value={value?.service ?? ""} />
+      {value?.categoryId && <input type="hidden" name="categoryId" value={value.categoryId} />}
       {value?.projectId && <input type="hidden" name="projectId" value={value.projectId} />}
       <button ref={trigger} id="inquiry-service" type="button" className="inquiry-choice-trigger" aria-haspopup="dialog"
         aria-expanded={open} aria-controls={open ? "inquiry-service-picker" : undefined} aria-labelledby="inquiry-service-label inquiry-service-value"

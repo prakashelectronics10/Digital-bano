@@ -14,6 +14,7 @@ export type ManagedProject = {
   en: ManagedProjectCopy;
   hi?: Partial<ManagedProjectCopy>;
   image: { url: string; width: number; height: number; assetId?: string; publicId?: string };
+  hidden?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -23,6 +24,7 @@ export type ManagedCategory = { id: string; en: string; hi?: string; canDelete?:
 export type ManagedPortfolio = {
   projects: ManagedProject[];
   categories: ManagedCategory[];
+  hiddenConceptIds?: string[];
 };
 
 export type PortfolioConceptProject = Pick<ManagedProject, "id" | "categoryId" | "en" | "image"> & {

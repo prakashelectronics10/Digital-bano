@@ -82,7 +82,7 @@ export function firebaseMessageSender(projectId: string, accessToken: string) {
           data: { ...notificationPayload(plan), audience },
           android: {
             ttl: `${ttlSeconds}s`,
-            priority: plan.kind === "cancel" ? "NORMAL" : "HIGH",
+            priority: plan.kind.startsWith("cancel") ? "NORMAL" : "HIGH",
             restricted_package_name: androidPackage,
           },
         },

@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { connection } from "next/server";
 import { adminEndpoint } from "../../../lib/admin-auth-http";
-import { processAppointmentConfirmationQueue } from "../../../lib/appointment-confirmation-email";
+import { processAppointmentCancellationQueue, processAppointmentConfirmationQueue } from "../../../lib/appointment-confirmation-email";
 import { NotificationDeliveryError } from "../../../lib/appointment-notification-fcm";
 import { processNotificationQueue } from "../../../lib/appointment-notification-store";
 import { PortfolioError, portfolioJson } from "../../../lib/http-response";
@@ -27,7 +27,7 @@ export function POST(request: Request) {
       const db = await getDatabase();
       const [result] = await Promise.all([
         processNotificationQueue(db, undefined, started),
-        processAppointmentConfirmationQueue(db).catch((error: unknown) => {
+        Promise.all([processAppointmentConfirmationQueue(db), processAppointmentCancellationQueue(db)]).catch((error: unknown) => {
           console.error("Appointment confirmation email queue failed.", error instanceof Error ? error.name : "Unknown error");
         }),
       ]);

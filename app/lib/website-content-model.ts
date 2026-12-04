@@ -23,6 +23,7 @@ export type StoredContent = {
   _id: string;
   version: number;
   position: number;
+  hidden?: boolean;
   value: ContentValue;
 };
 
@@ -83,7 +84,7 @@ export function adminContent(record: StoredContent, origin: string) {
       ? { ...chip, logoUrl: new URL(chip.logoUrl, origin).href }
       : chip),
   } : value;
-  return { ...contents, id, version, position, ...contentPermissions(value.kind, id) };
+  return { ...contents, id, version, position, hidden: record.hidden === true, ...contentPermissions(value.kind, id) };
 }
 
 export function publicContent(record: StoredContent): ContentValue & { id: string } {

@@ -1,7 +1,7 @@
 import { after, connection } from "next/server";
 import { adminAction, adminJson, adminRequestJson } from "../../../../lib/admin-auth-http";
 import { readAdminAppointment, updateAdminAppointmentStatus } from "../../../../lib/appointment-admin-storage";
-import { attemptAppointmentConfirmation, immediateConfirmationRetryMs } from "../../../../lib/appointment-confirmation-email";
+import { attemptAppointmentCancellation, attemptAppointmentConfirmation, immediateConfirmationRetryMs } from "../../../../lib/appointment-confirmation-email";
 import { appointmentStatusUpdates } from "../../../../lib/appointment-lifecycle";
 import { reconcileAppointmentNotifications } from "../../../../lib/appointment-notification-store";
 import { PortfolioError } from "../../../../lib/http-response";
@@ -35,6 +35,15 @@ export async function PATCH(request: Request, { params }: AppointmentParams) {
           }
         } catch (error) {
           console.error("Appointment confirmation email processing failed.", error instanceof Error ? error.name : "Unknown error");
+        }
+      });
+    }
+    if (status === "cancelled") {
+      after(async () => {
+        try {
+          await attemptAppointmentCancellation(db, appointment.id);
+        } catch (error) {
+          console.error("Appointment cancellation email processing failed.", error instanceof Error ? error.name : "Unknown error");
         }
       });
     }

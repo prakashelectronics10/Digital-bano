@@ -141,12 +141,13 @@ test("legacy URLs and stable IDs detect usage across database-backed content and
 test("Spaces deletion is authenticated and Cloudinary destroys by asset ID with CDN invalidation", async (t) => {
   let attempts = 0;
   const fetch = mockCloudinary(t, async (url, request) => {
-    assert.match(url, /\/spaces-test\/image\/destroy$/);
-    assert.equal(request.body.get("asset_id"), sampleId);
-    assert.equal(request.body.get("public_id"), null);
-    assert.equal(request.body.get("invalidate"), "true");
-    assert.match(request.body.get("signature"), /^[a-f\d]{64}$/);
-    return ++attempts === 1 ? Response.json({ result: "ok" }) : Response.json({ result: "not completed" });
+    const endpoint = new URL(url);
+    assert.equal(endpoint.pathname, "/v1_1/spaces-test/resources");
+    assert.equal(request.method, "DELETE");
+    assert.deepEqual(endpoint.searchParams.getAll("asset_ids[]"), [sampleId]);
+    assert.equal(endpoint.searchParams.get("invalidate"), "true");
+    assert.match(request.headers.Authorization, /^Basic /);
+    return ++attempts === 1 ? Response.json({ deleted: { [sampleId]: "deleted" } }) : Response.json({ deleted: {} });
   });
   const url = `http://local/api/admin/spaces/${sampleId}`;
   assert.equal((await assetRoute.DELETE(new Request(url, { method: "DELETE" }), { params: Promise.resolve({ id: sampleId }) })).status, 401);
@@ -188,15 +189,15 @@ test("Spaces rechecks saved and draft usage, rejects racing writes, and retries 
       const paging = JSON.parse(request.body).next_cursor;
       return Response.json({ resources: paging ? [unused] : [resource], total_count: 2, ...(paging ? {} : { next_cursor: "part-2" }) });
     }
-    if (url.endsWith("/image/destroy")) {
+    if (request.method === "DELETE") {
       destroyCalls++;
-      assert.equal(request.body.get("asset_id"), sampleId);
+      assert.equal(new URL(url).searchParams.get("asset_ids[]"), sampleId);
       if (destroyCalls === 1) {
         deleteEntered();
         await providerResponse;
         return new Response(null, { status: 503 });
       }
-      return Response.json({ result: "ok" });
+      return Response.json({ deleted: { [sampleId]: "deleted" } });
     }
     assert.ok(url.endsWith(`/resources/${sampleId}`));
     return destroyCalls >= 2 ? new Response(null, { status: 404 }) : Response.json(resource);

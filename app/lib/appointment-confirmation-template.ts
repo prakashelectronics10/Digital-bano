@@ -1,7 +1,7 @@
 import type { AppointmentDocument } from "./appointment-storage";
 import { getContactConfig } from "./contact-config";
 import { inquiryServices } from "./inquiry";
-import { siteOrigin } from "./site";
+import { defaultSiteOrigin, siteOrigin } from "./site";
 import { emailBrandHtml } from "./email-brand";
 
 const subject = "Your Appointment Is Confirmed | Digital Bano";
@@ -35,7 +35,7 @@ export function appointmentConfirmationTemplate(booking: AppointmentDocument) {
   const fields = [
     ["Reference", booking.bookingId],
     ["Customer", contact.name],
-    ["Requested service", inquiryServices[contact.service]?.[0] ?? contact.service],
+    ["Requested service", contact.categoryLabel ?? inquiryServices[contact.service]?.[0] ?? contact.service],
     ["Requested project", contact.projectTitle],
     ["Day", day],
     ["Date", date],
@@ -82,5 +82,34 @@ ${link ? `<p style="margin:16px 0"><a href="${escapeHtml(link)}" style="color:#4
 <strong style="color:#202743">Digital Bano</strong><br>Turning Ideas Into Digital Reality.
 ${links.length ? `<br>${links.map(({ href, label }) => `<a href="${escapeHtml(href)}" style="color:#4837b2">${escapeHtml(label)}</a>`).join(" &nbsp;·&nbsp; ")}` : ""}
 </td></tr></table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>`;
+  return { subject, textContent, htmlContent };
+}
+
+export function appointmentCancellationTemplate(booking: AppointmentDocument) {
+  const subject = "Your appointment has been cancelled | Digital Bano";
+  const time = new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "full", timeStyle: "short", timeZone: booking.timezone,
+  }).format(booking.startAt) + " (" + booking.timezone + ")";
+  const name = booking.contact.name;
+  const service = booking.contact.projectTitle ?? booking.contact.categoryLabel ?? inquiryServices[booking.contact.service][0];
+  const site = new URL("/#contact", siteOrigin() ?? defaultSiteOrigin).href;
+  const intro = "Your scheduled consultation with Digital Bano has been cancelled. If you would like to meet at another time, you can request a new appointment.";
+  const information = [["Originally scheduled", time], ["Service", service], ["Reference", booking.bookingId]];
+  const textContent = [
+    "Digital Bano", "Appointment cancelled", "Hi " + name + ",", intro,
+    ...information.map(([label, value]) => label + ": " + value),
+    "Request a new appointment: " + site, "Digital Bano",
+  ].join("\n\n");
+  const htmlContent = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Appointment cancelled</title></head>
+<body style="margin:0;background:#fff;color:#202743;font-family:Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="16" style="background:#fff"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="24" style="max-width:600px;text-align:left;border:1px solid #e2e5f2;border-radius:16px">
+<tr><td>${emailBrandHtml()}</td></tr><tr><td style="line-height:1.6;border-top:1px solid #e2e5f2">
+<h1 style="margin:0;color:#202743;font-size:27px">Appointment cancelled</h1>
+<p>Hi ${escapeHtml(name)},</p><p>${intro}</p>
+<table width="100%" cellspacing="0" cellpadding="8" style="background:#f8f8ff">
+${information.map(([label, value]) => `<tr><th scope="row" align="left">${label}</th><td>${escapeHtml(value)}</td></tr>`).join("")}
+</table><p><a href="${escapeHtml(site)}" style="color:#4837b2;font-weight:bold">Request a new appointment</a></p>
+<p>Digital Bano</p></td></tr></table></td></tr></table></body></html>`;
   return { subject, textContent, htmlContent };
 }

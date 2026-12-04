@@ -230,9 +230,9 @@ function ProjectCard({ project, category, locale, onOpen }: { project: Portfolio
   );
 }
 
-export function Portfolio({ locale }: { locale: Locale }) {
+export function Portfolio({ locale, initial }: { locale: Locale; initial?: ManagedPortfolio }) {
   const [filter, setFilter] = useState("all");
-  const [managed, setManaged] = useState<ManagedPortfolio>(emptyPortfolio);
+  const [managed, setManaged] = useState<ManagedPortfolio>(initial ?? emptyPortfolio);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const modal = useRef<HTMLDialogElement>(null);
   const strings = copy[locale];
@@ -245,7 +245,7 @@ export function Portfolio({ locale }: { locale: Locale }) {
   }
 
   const allItems: PortfolioItem[] = [
-    ...projects.map((project) => ({
+    ...projects.filter(({ id }) => !managed.hiddenConceptIds?.includes(id)).map((project) => ({
       id: project.id,
       categoryId: project.category,
       name: project.name,

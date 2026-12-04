@@ -6,6 +6,7 @@ import { Contact } from "./contact";
 import { About, Faq, Integrations, Process, Services, WebsiteTypes, WhatsAppShowcase, WhyChoose } from "./content-sections";
 import { Hero, ProjectCta } from "./hero";
 import { Portfolio } from "./portfolio";
+import { publishedPortfolio } from "../lib/portfolio-public";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 
@@ -25,6 +26,11 @@ async function PublishedFaq({ locale, content }: { locale: Locale; content: Retu
     <Faq locale={locale} items={faqs} />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqData).replace(/</g, "\\u003c") }} />
   </>;
+}
+
+async function PublishedPortfolio({ locale }: { locale: Locale }) {
+  const portfolio = await publishedPortfolio();
+  return <Portfolio locale={locale} initial={portfolio ?? undefined} />;
 }
 
 export function AgencyHome({ locale }: { locale: Locale }) {
@@ -48,7 +54,7 @@ export function AgencyHome({ locale }: { locale: Locale }) {
         <Hero locale={locale} />
         <Services locale={locale} content={content} />
         <WebsiteTypes locale={locale} />
-        <Portfolio locale={locale} />
+        <Suspense fallback={null}><PublishedPortfolio locale={locale} /></Suspense>
         <Integrations locale={locale} content={content} />
         <WhatsAppShowcase locale={locale} />
         <WhyChoose locale={locale} />
