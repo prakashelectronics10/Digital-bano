@@ -66,6 +66,14 @@ The portfolio, integration illustrations, and WhatsApp conversation demonstrate 
 
 Deploy on a host that supports Next.js route handlers. Set the canonical origin, verified business contact details, and one inquiry delivery provider before building the site. Rebuild after changing public settings so that the prerendered pages reflect the new configuration. Confirm a test inquiry arrives in the intended inbox or webhook destination. Review the English and Hindi privacy policy and terms against the business’s actual practices before publishing.
 
+## Google Search Console
+
+The public route catalog generates `/sitemap.xml` for the English and Hindi pages. The sitemap lists canonical URLs, reciprocal language links and the visible service detail pages. `/robots.txt` publishes the sitemap URL.
+
+1. Verify the `digitalbano.online` Domain property with the DNS TXT record supplied by Google. For a URL-prefix property at `https://digitalbano.online`, you can instead set `GOOGLE_SEARCH_CONSOLE_VERIFICATION` on the host to the `content` value from the HTML verification tag and redeploy before clicking **Verify**. Keep the verification method in place.
+2. Once the new pages are live, open [the sitemap](https://digitalbano.online/sitemap.xml) and confirm it lists `/learn-more`, `/portfolio` and their Hindi equivalents. Submit the sitemap URL under **Sitemaps** in the verified property. If it is already submitted, check the last read date and status there.
+3. **Success** means Google could read the sitemap. Use **Page indexing** to monitor discovered URLs and **URL Inspection** to check individual pages. Request indexing from that tool for an important new page when needed. [Google's Sitemaps report guide](https://support.google.com/webmasters/answer/7451001)
+
 ## Admin, appointments, and Spaces
 
 The sibling Flutter app manages published projects in Selected Work. It lists only projects created through the admin API. The original concept projects continue to use their existing previews on the website. New entries appear under All Projects and their selected category. A custom category appears as a website filter when it has a published project.

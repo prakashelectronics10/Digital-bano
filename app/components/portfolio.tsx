@@ -4,7 +4,7 @@ import Image, { type ImageLoaderProps } from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ManagedPortfolio, ManagedProject, ManagedProjectCopy } from "../lib/managed-portfolio";
 import { portfolioCategories, projects, type PortfolioCategory, type Project } from "../lib/portfolio";
-import type { Locale } from "../lib/site";
+import { localePath, type Locale } from "../lib/site";
 import { Icon } from "./ui-icon";
 import { RevealItem } from "./reveal";
 import "./portfolio.css";
@@ -230,7 +230,12 @@ function ProjectCard({ project, category, locale, onOpen }: { project: Portfolio
   );
 }
 
-export function Portfolio({ locale, initial }: { locale: Locale; initial?: ManagedPortfolio }) {
+export function Portfolio({ locale, initial, standalone = false }: {
+  locale: Locale;
+  initial?: ManagedPortfolio;
+  standalone?: boolean;
+}) {
+  const Heading = standalone ? "h1" : "h2";
   const [filter, setFilter] = useState("all");
   const [managed, setManaged] = useState<ManagedPortfolio>(initial ?? emptyPortfolio);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -308,7 +313,7 @@ export function Portfolio({ locale, initial }: { locale: Locale; initial?: Manag
       <div className="container">
         <div className="portfolio-heading">
           <p className="eyebrow"><span />{strings.eyebrow}</p>
-          <h2 className="section-title" id="portfolio-heading">{strings.heading}</h2>
+          <Heading className="section-title" id="portfolio-heading">{strings.heading}</Heading>
           <p className="section-copy">{strings.intro}</p>
         </div>
         <div className="portfolio-filters" role="group" aria-label={strings.filters}>
@@ -337,7 +342,7 @@ export function Portfolio({ locale, initial }: { locale: Locale; initial?: Manag
               <h3>{selected.concept ? strings.features : strings.projectFeatures}</h3>
               <ul>{selected.features.map((feature, index) => <li key={`${index}-${feature}`}><Icon name="check" />{feature}</li>)}</ul>
             </>}
-            <a href="#contact" className="button button-primary" onClick={() => modal.current?.close()}>{strings.contact} <Icon name="arrow-right" /></a>
+            <a href={standalone ? localePath(locale, "contact") : "#contact"} className="button button-primary" onClick={() => modal.current?.close()}>{strings.contact} <Icon name="arrow-right" /></a>
           </>
         )}
       </dialog>

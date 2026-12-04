@@ -1190,3 +1190,17 @@
     translate: 0 0;
   }
 }
+
+.db-service-guide {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  margin-top: 14px;
+  color: #5333b7;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.db-service-guide:hover { text-decoration: underline; text-underline-offset: 3px; }
+.db-service-guide svg { flex: none; width: 16px; height: 16px; }

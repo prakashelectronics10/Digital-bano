@@ -1,4 +1,7 @@
 import Image from "next/image";
+import Link from "next/link";
+import { isServiceSlug } from "../lib/public-pages";
+import { localePath } from "../lib/site";
 import { Suspense } from "react";
 import type { ContentImage, ContentValue } from "../lib/website-content-model";
 import type { publishedWebsiteContent } from "../lib/website-content-public";
@@ -13,9 +16,12 @@ import {
 } from "./content-data";
 import "./content-sections.css";
 
-type SectionProps = { locale: ContentLocale };
+type SectionProps = { locale: ContentLocale; contactHref?: string };
 type ContentProps = SectionProps & { items: (ContentValue & { id: string })[] };
-type PublishedContentProps = SectionProps & { content: ReturnType<typeof publishedWebsiteContent> };
+type PublishedContentProps = SectionProps & {
+  content: ReturnType<typeof publishedWebsiteContent>;
+  guideLinks?: boolean;
+};
 
 type HeadingProps = {
   id: string;
@@ -72,7 +78,7 @@ function CardLoadingPlaceholder({ kind }: { kind: "service" | "integration" }) {
   </div>;
 }
 
-export function Services({ locale, content }: PublishedContentProps) {
+export function Services({ locale, content, guideLinks }: PublishedContentProps) {
   const hi = locale === "hi";
 
   return (
@@ -85,14 +91,14 @@ export function Services({ locale, content }: PublishedContentProps) {
           description={hi ? "पहली वेबसाइट से लेकर पूरे डिजिटल बिज़नेस सिस्टम तक, हम आपके लक्ष्यों के मुताबिक टेक्नोलॉजी समाधान बनाते हैं।" : "From your first website to a complete digital business ecosystem, we provide technology solutions tailored to your goals."}
         />
         <Suspense fallback={<CardLoadingPlaceholder kind="service" />}>
-          <ServiceCards locale={locale} content={content} />
+          <ServiceCards locale={locale} content={content} guideLinks={guideLinks} />
         </Suspense>
       </div>
     </section>
   );
 }
 
-async function ServiceCards({ locale, content }: PublishedContentProps) {
+async function ServiceCards({ locale, content, guideLinks }: PublishedContentProps) {
   const { services } = await content;
   const hi = locale === "hi";
   return <div className="db-service-grid">
@@ -115,6 +121,11 @@ async function ServiceCards({ locale, content }: PublishedContentProps) {
             </summary>
             <FeatureList features={features.slice(3)} />
           </details>}
+          {guideLinks && isServiceSlug(id) && (
+            <Link className="db-service-guide" href={localePath(locale, `services/${id}`)}>
+              {hi ? `${title} के बारे में पढ़ें` : `Read about ${title}`}<Icon name="arrow-right" />
+            </Link>
+          )}
         </RevealItem>
       );
     })}
@@ -256,7 +267,7 @@ const whatsapp = {
   },
 };
 
-export function WhatsAppShowcase({ locale }: SectionProps) {
+export function WhatsAppShowcase({ locale, contactHref = "#contact" }: SectionProps) {
   const hi = locale === "hi";
   const { messages, features } = whatsapp[locale];
 
@@ -274,7 +285,7 @@ export function WhatsAppShowcase({ locale }: SectionProps) {
             />
             <RevealItem as="div">
               <FeatureList features={features} />
-              <a className="button button-primary" href="#contact">
+              <a className="button button-primary" href={contactHref}>
                 {hi ? "मेरा बिज़नेस ऑटोमेट करें" : "Automate My Business"} <Icon name="arrow-up-right" />
               </a>
             </RevealItem>
@@ -358,7 +369,7 @@ export function Process({ locale }: SectionProps) {
   );
 }
 
-export function About({ locale }: SectionProps) {
+export function About({ locale, contactHref = "#contact" }: SectionProps) {
   const hi = locale === "hi";
 
   return (
@@ -381,7 +392,7 @@ export function About({ locale }: SectionProps) {
           <RevealItem as="div">
             <p className="section-copy">{hi ? "Digital Bano एक टेक्नोलॉजी-केंद्रित डेवलपमेंट ब्रांड है जो बिज़नेस को अपनी ऑनलाइन पहचान बनाने और बढ़ाने में मदद करता है।" : "Digital Bano is a technology-focused digital development brand helping businesses establish and expand their online presence."}</p>
             <p className="section-copy">{hi ? "हम आधुनिक डिज़ाइन, डेवलपमेंट और स्मार्ट ऑटोमेशन को साथ लाकर आपके ख़यालों को डिजिटल अनुभवों में बदलते हैं। चाहे आपको प्रोफ़ेशनल वेबसाइट चाहिए, ऑनलाइन स्टोर, Android ऐप या पूरा बिज़नेस ऑटोमेशन, हम आपकी मदद करेंगे।" : "We combine modern design, development, and intelligent automation to turn ideas into useful digital experiences. Whether you need a professional site, online store, Android app, or a complete business automation solution, we can help."}</p>
-            <a href="#contact" className="button button-primary">
+            <a href={contactHref} className="button button-primary">
               {hi ? "साथ काम करें" : "Let's Work Together"} <Icon name="arrow-up-right" />
             </a>
           </RevealItem>
@@ -391,7 +402,7 @@ export function About({ locale }: SectionProps) {
   );
 }
 
-export function Faq({ locale, items }: ContentProps) {
+export function Faq({ locale, items, contactHref = "#contact" }: ContentProps) {
   if (!items.length) return null;
   const hi = locale === "hi";
 
@@ -405,7 +416,7 @@ export function Faq({ locale, items }: ContentProps) {
             title={hi ? "आपके प्रोजेक्ट से जुड़े सवालों के जवाब।" : "Questions Before You Get Started?"}
             description={hi ? "जो सवाल यहाँ नहीं मिला, उसके लिए हमारी टीम से बात करें।" : "Ask our team about anything we haven’t covered here."}
           />
-          <RevealItem as="a" className="button button-secondary" href="#contact">
+          <RevealItem as="a" className="button button-secondary" href={contactHref}>
             {hi ? "हमसे बात करें" : "Talk to Us"} <Icon name="arrow-up-right" />
           </RevealItem>
         </div>

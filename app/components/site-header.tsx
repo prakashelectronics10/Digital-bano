@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { localePath, sectionIds, siteCopy, type LegalPage, type Locale } from "../lib/site";
+import { localePath, sectionIds, siteCopy, type Locale, type SitePage } from "../lib/site";
 import { Brand } from "./brand";
 import { Icon } from "./ui-icon";
 
-export function SiteHeader({ locale, page }: { locale: Locale; page?: LegalPage }) {
+export function SiteHeader({ locale, page }: { locale: Locale; page?: SitePage }) {
   const [active, setActive] = useState<(typeof sectionIds)[number]>("home");
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -13,7 +14,7 @@ export function SiteHeader({ locale, page }: { locale: Locale; page?: LegalPage 
   const header = useRef<HTMLElement>(null);
   const copy = siteCopy[locale];
   const alternate = locale === "en" ? "hi" : "en";
-  const homePath = page ? localePath(locale) : "";
+  const consultationHref = page && page !== "contact" ? `${localePath(locale, "contact")}#consultation` : "#consultation";
 
   useEffect(() => {
     const sections = page ? [] : sectionIds.flatMap((id) => {
@@ -66,11 +67,13 @@ export function SiteHeader({ locale, page }: { locale: Locale; page?: LegalPage 
     };
   }, [open]);
 
-  const renderLinks = () => sectionIds.map((id, index) => (
-    <a key={id} href={`${homePath}#${id}`} aria-current={!page && active === id ? "location" : undefined} onClick={() => setOpen(false)}>
-      {copy.navigation[index]}
-    </a>
-  ));
+  const renderLinks = () => sectionIds.map((id, index) => {
+    const href = localePath(locale, id === "home" ? undefined : id);
+    const current = page === id || (!page && active === "home" && id === "home") ? "page"
+      : (id === "services" && page?.startsWith("services/")) || (!page && active === id) ? "location"
+      : undefined;
+    return <Link key={id} href={href} aria-current={current} onClick={() => setOpen(false)}>{copy.navigation[index]}</Link>;
+  });
 
   return (
     <header ref={header} className={`site-header${scrolled ? " site-header-scrolled" : ""}${open ? " site-header-open" : ""}`}>
@@ -81,7 +84,7 @@ export function SiteHeader({ locale, page }: { locale: Locale; page?: LegalPage 
           <a className="language-link" href={localePath(alternate, page)} hrefLang={alternate} aria-label={copy.language} title={copy.language}>
             <Icon name="globe" /> <span lang={alternate}>{alternate === "en" ? "EN" : "हिंदी"}</span>
           </a>
-          <a className="button button-primary nav-cta" href={`${homePath}#consultation`}>{copy.consult}<Icon name="arrow-up-right" /></a>
+          <a className="button button-primary nav-cta" href={consultationHref}>{copy.consult}<Icon name="arrow-up-right" /></a>
           <button ref={menuButton} className="menu-toggle" type="button" aria-expanded={open} aria-controls="mobile-nav" aria-label={open ? copy.menuClose : copy.menuOpen} onClick={() => setOpen(!open)}>
             <span /><span /><span />
           </button>
@@ -90,7 +93,7 @@ export function SiteHeader({ locale, page }: { locale: Locale; page?: LegalPage 
       <div className="mobile-drawer" id="mobile-nav" inert={!open}>
         <nav className="container mobile-nav" aria-label={copy.primaryNav}>
           {renderLinks()}
-          <a className="button button-primary" href={`${homePath}#consultation`} onClick={() => setOpen(false)}>{copy.consult}<Icon name="arrow-up-right" /></a>
+          <a className="button button-primary" href={consultationHref} onClick={() => setOpen(false)}>{copy.consult}<Icon name="arrow-up-right" /></a>
         </nav>
       </div>
     </header>

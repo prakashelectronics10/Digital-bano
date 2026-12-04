@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
+import { publicPages, type PublicPage, type ServiceSlug } from "./public-pages";
+export { serviceSlugs, type ServiceSlug } from "./public-pages";
 
 export type Locale = "en" | "hi";
-export type LegalPage = "privacy" | "terms";
+export const legalPages = ["privacy", "terms"] as const;
+export type LegalPage = typeof legalPages[number];
+export type SitePage = LegalPage | PublicPage | `services/${ServiceSlug}`;
 
 export const siteName = "Digital Bano";
 export const brandIconPath = "/digital-bano-icon.png";
@@ -22,7 +26,6 @@ export const siteCopy = {
     language: "Switch to Hindi",
     footer: {
       quick: "Quick Links", services: "Our Services", connect: "Connect With Us",
-      serviceLinks: ["Website Development", "E-commerce Development", "Android Apps", "AI Automation", "API Integrations"],
       email: "Email", rights: "© 2026 Digital Bano. All Rights Reserved.", privacy: "Privacy Policy", terms: "Terms & Conditions",
     },
   },
@@ -39,16 +42,14 @@ export const siteCopy = {
     language: "Switch to English",
     footer: {
       quick: "ज़रूरी लिंक", services: "हमारी सेवाएँ", connect: "हमसे जुड़ें",
-      serviceLinks: ["वेबसाइट डेवलपमेंट", "ई-कॉमर्स डेवलपमेंट", "Android ऐप्स", "एआई ऑटोमेशन", "API इंटीग्रेशन"],
       email: "ईमेल", rights: "© 2026 Digital Bano. सर्वाधिकार सुरक्षित।", privacy: "गोपनीयता नीति", terms: "नियम और शर्तें",
     },
   },
 };
 
 export const sectionIds = ["home", "services", "portfolio", "integrations", "about", "contact"] as const;
-export const serviceIds = ["website-development", "ecommerce-development", "android-app-development", "ai-automation", "api-integrations"];
 
-export function localePath(locale: Locale, page?: LegalPage) {
+export function localePath(locale: Locale, page?: SitePage) {
   const prefix = locale === "en" ? "" : "/hi";
   return `${prefix}${page ? `/${page}` : ""}` || "/";
 }
@@ -64,20 +65,45 @@ export function siteOrigin() {
   }
 }
 
-export function localizedMetadata(locale: Locale, page?: LegalPage): Metadata {
+const legalDescriptions = {
+  en: {
+    privacy: "How Digital Bano handles consultation requests, contact details and website analytics, and how to reach us about your information.",
+    terms: "Terms for using the Digital Bano website, requesting a consultation, and exploring our portfolio and third-party integrations.",
+  },
+  hi: {
+    privacy: "जानें कि Digital Bano परामर्श अनुरोध, संपर्क जानकारी और वेबसाइट एनालिटिक्स का उपयोग कैसे करता है और आप हमसे कैसे संपर्क कर सकते हैं।",
+    terms: "Digital Bano की वेबसाइट, परामर्श अनुरोध, पोर्टफ़ोलियो और बाहरी इंटीग्रेशन के उपयोग की शर्तें पढ़ें।",
+  },
+};
+
+type PageSummary = { title: string; description: string };
+
+export function localeAlternates(page?: SitePage) {
+  return { en: localePath("en", page), hi: localePath("hi", page), "x-default": localePath("en", page) };
+}
+
+export function localizedMetadata(locale: Locale, page?: SitePage, detail?: PageSummary): Metadata {
   const copy = siteCopy[locale];
   const origin = siteOrigin() ?? defaultSiteOrigin;
-  const title = page ? `${copy.footer[page]} | ${siteName}` : copy.title;
-  const description = page
-    ? (locale === "en" ? `${copy.footer[page]} for the Digital Bano website.` : `Digital Bano वेबसाइट की ${copy.footer[page]}।`)
-    : copy.description;
+  let summary = detail;
+  if (page === "privacy" || page === "terms") {
+    summary = { title: copy.footer[page], description: legalDescriptions[locale][page] };
+  } else if (page && Object.hasOwn(publicPages, page)) {
+    summary = publicPages[page as PublicPage][locale];
+  }
+  const title = summary && !summary.title.includes(siteName)
+    ? `${summary.title} | ${siteName}`
+    : summary?.title ?? copy.title;
+  const description = summary?.description ?? copy.description;
   const socialImageAlt = locale === "en"
     ? "Digital Bano — Your Ideas. Our Technology."
     : "Digital Bano — आपके विचार, हमारी तकनीक।";
   const path = localePath(locale, page);
+  const googleVerification = process.env.GOOGLE_SEARCH_CONSOLE_VERIFICATION?.trim();
   return {
     title,
     description,
+    ...(!page && locale === "en" && googleVerification ? { verification: { google: googleVerification } } : {}),
     applicationName: siteName,
     authors: [{ name: siteName, url: origin }],
     creator: siteName,
@@ -100,7 +126,7 @@ export function localizedMetadata(locale: Locale, page?: LegalPage): Metadata {
     robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 } },
     alternates: {
       canonical: path,
-      languages: { en: localePath("en", page), hi: localePath("hi", page), "x-default": localePath("en", page) },
+      languages: localeAlternates(page),
     },
     openGraph: {
       title, description, siteName, type: "website", url: path,

@@ -1,7 +1,8 @@
+import Link from "next/link";
 import { BrandMark } from "./brand";
 import { RevealItem } from "./reveal";
 import { Icon } from "./ui-icon";
-import type { Locale } from "../lib/site";
+import { localePath, type Locale } from "../lib/site";
 import "./hero.css";
 
 const heroCopy = {
@@ -79,7 +80,7 @@ export function Hero({ locale }: { locale: Locale }) {
           <p className="hero-description">{copy.description}</p>
           <div className="hero-actions">
             <a className="button button-primary" href="#contact">{copy.primary}<Icon name="arrow-up-right" /></a>
-            <a className="button button-secondary" href="#services">{copy.secondary}<Icon name="arrow-right" /></a>
+            <Link className="button button-secondary" href={localePath(locale, "services")}>{copy.secondary}<Icon name="arrow-right" /></Link>
           </div>
           <p className="hero-trust"><Icon name="shield-check" />{copy.trust}</p>
         </div>
